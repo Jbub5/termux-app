@@ -82,6 +82,7 @@ public final class TerminalView extends View {
 
     /** What was left in from scrolling movement. */
     float mScrollRemainder;
+    float mScrollXRemainder;
 
     /** If non-zero, this is the last unicode code point received if that was a combining character. */
     int mCombiningAccent;
@@ -133,6 +134,8 @@ public final class TerminalView extends View {
 
     private static final String LOG_TAG = "TerminalView";
 
+    private boolean isHorizontalScroll = false;
+
     public TerminalView(Context context, AttributeSet attributes) { // NO_UCD (unused code)
         super(context, attributes);
         mGestureRecognizer = new GestureAndScaleRecognizer(context, new GestureAndScaleRecognizer.Listener() {
@@ -142,6 +145,7 @@ public final class TerminalView extends View {
             @Override
             public boolean onUp(MotionEvent event) {
                 mScrollRemainder = 0.0f;
+                mScrollXRemainder = 0.0f;
                 if (mEmulator != null && mEmulator.isMouseTrackingActive() && !event.isFromSource(InputDevice.SOURCE_MOUSE) && !isSelectingText() && !scrolledWithFinger) {
                     // Quick event processing when mouse tracking is active - do not wait for check of double tapping
                     // for zooming.
@@ -181,6 +185,11 @@ public final class TerminalView extends View {
                     int deltaRows = (int) (distanceY / mRenderer.mFontLineSpacing);
                     mScrollRemainder = distanceY - deltaRows * mRenderer.mFontLineSpacing;
                     doScroll(e, deltaRows);
+                    
+                    distanceX += mScrollXRemainder;
+                    int deltaCols = (int) (distanceX / mRenderer.mFontWidth);
+                    mScrollXRemainder = distanceX - deltaCols * mRenderer.mFontWidth;
+                    doScrollX(e, deltaCols);
                 }
                 return true;
             }
@@ -451,7 +460,7 @@ public final class TerminalView extends View {
     }
 
     public void onScreenUpdated() {
-        onScreenUpdated(false);
+        onScreenUpdated(isHorizontalScroll);
     }
 
     public void onScreenUpdated(boolean skipScrolling) {
@@ -493,6 +502,8 @@ public final class TerminalView extends View {
         }
 
         mEmulator.clearScrollCounter();
+
+        isHorizontalScroll = false;
 
         invalidate();
         if (mAccessibilityEnabled) setContentDescription(getText());
@@ -557,7 +568,7 @@ public final class TerminalView extends View {
         int[] columnAndRow = getColumnAndRow(e, false);
         int x = columnAndRow[0] + 1;
         int y = columnAndRow[1] + 1;
-        if (pressed && (button == TerminalEmulator.MOUSE_WHEELDOWN_BUTTON || button == TerminalEmulator.MOUSE_WHEELUP_BUTTON)) {
+        if (pressed && (button >= TerminalEmulator.MOUSE_WHEELDOWN_BUTTON && button <= TerminalEmulator.MOUSE_WHEEL_RIGHT)) {
             if (mMouseStartDownTime == e.getDownTime()) {
                 x = mMouseScrollStartX;
                 y = mMouseScrollStartY;
@@ -568,6 +579,19 @@ public final class TerminalView extends View {
             }
         }
         mEmulator.sendMouseEvent(button, x, y, pressed);
+    }
+
+    void doScrollX(MotionEvent event, int cols) {
+        boolean left = cols < 0;
+        int amount = Math.abs(cols);
+        isHorizontalScroll = true;
+        for (int i = 0; i < amount; i++) {
+            if (mEmulator.isMouseTrackingActive()) {
+                sendMouseEventCode(event, left ? TerminalEmulator.MOUSE_WHEEL_LEFT : TerminalEmulator.MOUSE_WHEEL_RIGHT, true);
+            } else {
+                handleKeyCode(left ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT, 0);
+            }
+        }
     }
 
     /** Perform a scroll, either from dragging the screen or by scrolling a mouse wheel. */
